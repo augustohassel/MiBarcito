@@ -45,6 +45,12 @@ export interface BebidaFormModalProps {
   onClose: () => void;
   fotoInicial?: File | null;
   onAbrirConfiguracionIa?: () => void;
+  /** Acciones integradas en la Ficha Técnica (modo lectura). */
+  onToggleFavorito?: (bebida: Bebida) => Promise<void> | void;
+  onAjustarVolumen?: (bebida: Bebida, nuevoVolumenMl: number) => Promise<void> | void;
+  onToggleArchivar?: (bebida: Bebida) => Promise<void> | void;
+  onEliminar?: (bebida: Bebida) => void;
+  onCambiarRating?: (bebida: Bebida, rating: number | undefined) => Promise<void> | void;
 }
 
 const VALORES_INICIALES: BebidaFormValues = {
@@ -74,6 +80,11 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
   onClose,
   fotoInicial,
   onAbrirConfiguracionIa,
+  onToggleFavorito,
+  onAjustarVolumen,
+  onToggleArchivar,
+  onEliminar,
+  onCambiarRating,
 }) => {
   const categoriasCtx = useCategoriasOpcional();
   const opcionesCategorias = useMemo(() => {
@@ -134,6 +145,43 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
   useEffect(() => {
     setFichaFotoError(false);
   }, [bebidaAEditar?.foto]);
+
+  const [mostrarAjusteNivel, setMostrarAjusteNivel] = useState(false);
+  const [volumenAjusteDraft, setVolumenAjusteDraft] = useState(0);
+  const [guardandoAccion, setGuardandoAccion] = useState(false);
+  const [errorAccion, setErrorAccion] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen && bebidaAEditar) {
+      setVolumenAjusteDraft(bebidaAEditar.volumenRestanteMl);
+      setMostrarAjusteNivel(false);
+      setErrorAccion(null);
+    }
+  }, [isOpen, bebidaAEditar?.id, bebidaAEditar?.volumenRestanteMl]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting && !guardandoAccion) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSubmitting, guardandoAccion, onClose]);
+
+  const ejecutarAccionRapida = async (accion: () => Promise<void> | void) => {
+    setErrorAccion(null);
+    setGuardandoAccion(true);
+    try {
+      await accion();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo completar la acción.';
+      setErrorAccion(msg);
+    } finally {
+      setGuardandoAccion(false);
+    }
+  };
 
   const procesarArchivoImagen = async (file: File) => {
     setAiError(null);
@@ -339,16 +387,6 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
     setErrores({});
   }, [bebidaAEditar, isOpen, fotoInicial]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   const handleChange = (
@@ -507,13 +545,21 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="ficha-tecnica-title"
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/50 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150"
+        onClick={() => {
+          if (!guardandoAccion) onClose();
+        }}
+        className="fixed inset-0 z-50 flex items-end sm:items-stretch justify-center sm:justify-end p-0 bg-on-surface/50 backdrop-blur-xs ficha-backdrop-enter"
       >
         <div
-          className="w-full max-w-lg bg-surface-container border border-outline rounded-2xl shadow-xl p-6 text-on-surface my-8 flex flex-col gap-5 max-h-[90vh] overflow-y-auto"
+          className="w-full sm:max-w-md bg-surface-container border-t sm:border-t-0 sm:border-l border-outline rounded-t-3xl sm:rounded-t-none sm:rounded-l-3xl shadow-2xl p-5 sm:p-6 text-on-surface flex flex-col gap-4 max-h-[92vh] sm:max-h-full sm:h-full overflow-y-auto ficha-panel-enter"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Cabecera del Modal de Ficha Técnica */}
+          {/* Indicador visual de bottom sheet en móvil */}
+          <div className="sm:hidden flex justify-center -mt-2 mb-1" aria-hidden="true">
+            <span className="w-10 h-1 rounded-full bg-outline" />
+          </div>
+
+          {/* Cabecera del Panel de Ficha Técnica */}
           <div className="flex items-center justify-between border-b border-outline pb-3">
             <div className="flex items-center gap-2">
               <span className="text-xl">📋</span>
@@ -529,15 +575,24 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="text-on-surface-variant hover:text-on-surface p-1 rounded-lg hover:bg-surface-container-high transition-colors cursor-pointer"
+              className="text-on-surface-variant hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container-high transition-colors cursor-pointer"
               aria-label="Cerrar modal"
             >
               ✕
             </button>
           </div>
 
+          {errorAccion && (
+            <div
+              role="alert"
+              className="px-3 py-2 rounded-xl bg-status-rose/10 border border-status-rose/40 text-xs text-status-rose"
+            >
+              {errorAccion}
+            </div>
+          )}
+
           {/* Cuerpo de la Ficha Técnica */}
-          <div className="space-y-4">
+          <div className="space-y-4 flex-1">
             {/* Banner Visual Protagonista */}
             <div className="relative h-56 w-full rounded-xl overflow-hidden border border-outline bg-surface-container-high">
               {bebidaAEditar.foto && !fichaFotoError ? (
@@ -569,7 +624,7 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
                   ⚠️ Stock Bajo
                 </span>
               )}
-              {bebidaAEditar.esFavorito && (
+              {bebidaAEditar.esFavorito && !onToggleFavorito && (
                 <span
                   className="absolute top-3 right-3 z-20 text-xs font-semibold px-2.5 py-1 rounded-full bg-surface/90 backdrop-blur-xs text-status-rose border border-status-rose/40 shadow-xs flex items-center gap-1"
                   title="Bebida favorita"
@@ -579,49 +634,99 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
               )}
             </div>
 
-            {/* Identidad */}
-            <div className="px-1">
-              <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-surface-container-high text-primary border border-outline">
-                  {categoriaFichaLabel}
-                </span>
-                {subcategoriaFichaValida && (
-                  <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-surface-container-high text-secondary border border-outline">
-                    {subcategoriaFichaValida}
+            {/* Identidad + Favorito interactivo */}
+            <div className="px-1 flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap mb-1.5">
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-surface-container-high text-primary border border-outline">
+                    {categoriaFichaLabel}
                   </span>
-                )}
+                  {subcategoriaFichaValida && (
+                    <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline">
+                      {subcategoriaFichaValida}
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-xl font-bold text-on-surface leading-snug" title={bebidaAEditar.nombre}>
+                  {bebidaAEditar.nombre}
+                </h3>
+                <p className="text-sm text-on-surface-variant" title={bebidaAEditar.marca}>
+                  {bebidaAEditar.marca}
+                </p>
+                <div className="mt-2">
+                  <StarRating
+                    rating={bebidaAEditar.rating}
+                    readOnly={!onCambiarRating || guardandoAccion}
+                    onChange={
+                      onCambiarRating
+                        ? (nuevoRating) =>
+                            void ejecutarAccionRapida(() =>
+                              onCambiarRating(bebidaAEditar, nuevoRating)
+                            )
+                        : undefined
+                    }
+                    size="sm"
+                    showValue
+                    testIdPrefix="ficha-rating"
+                  />
+                </div>
               </div>
-              <h3 className="text-xl font-bold text-on-surface leading-snug" title={bebidaAEditar.nombre}>
-                {bebidaAEditar.nombre}
-              </h3>
-              <p className="text-sm text-on-surface-variant" title={bebidaAEditar.marca}>
-                {bebidaAEditar.marca}
-              </p>
-              <div className="mt-2">
-                <StarRating
-                  rating={bebidaAEditar.rating}
-                  readOnly
-                  size="sm"
-                  showValue
-                  testIdPrefix="ficha-rating"
-                />
-              </div>
+
+              {onToggleFavorito && (
+                <button
+                  type="button"
+                  disabled={guardandoAccion}
+                  onClick={() =>
+                    void ejecutarAccionRapida(() => onToggleFavorito(bebidaAEditar))
+                  }
+                  aria-label={
+                    bebidaAEditar.esFavorito ? 'Quitar de favoritos' : 'Marcar como favorita'
+                  }
+                  aria-pressed={Boolean(bebidaAEditar.esFavorito)}
+                  className={`shrink-0 w-10 h-10 rounded-full border flex items-center justify-center text-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                    bebidaAEditar.esFavorito
+                      ? 'bg-status-rose/15 border-status-rose/40 text-status-rose'
+                      : 'bg-surface border-outline text-on-surface-variant hover:text-status-rose hover:border-status-rose/40'
+                  }`}
+                  title={bebidaAEditar.esFavorito ? 'Quitar de favoritos' : 'Marcar como favorita'}
+                >
+                  {bebidaAEditar.esFavorito ? '♥' : '♡'}
+                </button>
+              )}
             </div>
 
-            {/* Nivel de Botella con marca de umbral mínimo */}
+            {/* Nivel de Botella con umbral mínimo y ajuste bajo demanda */}
             {(() => {
               const umbralMin = bebidaAEditar.stockMinimoMl ?? 150;
               const umbralPct =
                 bebidaAEditar.volumenTotalMl > 0
                   ? Math.min(100, Math.max(0, Math.round((umbralMin / bebidaAEditar.volumenTotalMl) * 100)))
                   : 0;
+              const pctDraft =
+                bebidaAEditar.volumenTotalMl > 0
+                  ? Math.round((volumenAjusteDraft / bebidaAEditar.volumenTotalMl) * 100)
+                  : 0;
               return (
-                <div className="p-4 rounded-xl bg-surface border border-outline space-y-2">
-                  <div className="flex items-center justify-between text-xs">
+                <div className="p-4 rounded-xl bg-surface border border-outline space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-on-surface-variant font-medium">Nivel de Botella</span>
-                    <span className="font-bold text-on-surface tabular-nums">
-                      {bebidaAEditar.volumenRestanteMl} / {bebidaAEditar.volumenTotalMl} ml ({porcentajeFicha}%)
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-on-surface tabular-nums">
+                        {bebidaAEditar.volumenRestanteMl} / {bebidaAEditar.volumenTotalMl} ml ({porcentajeFicha}%)
+                      </span>
+                      {onAjustarVolumen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVolumenAjusteDraft(bebidaAEditar.volumenRestanteMl);
+                            setMostrarAjusteNivel((prev) => !prev);
+                          }}
+                          className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                        >
+                          {mostrarAjusteNivel ? 'Cancelar' : 'Ajustar nivel'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="relative w-full h-3 bg-surface-container-high rounded-full border border-outline">
                     <div
@@ -641,12 +746,84 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
                       />
                     )}
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-on-surface-variant pt-1">
+                  <div className="flex items-center justify-between text-[11px] text-on-surface-variant pt-0.5">
                     <span>Umbral de alerta mínima de reposición:</span>
                     <span className="font-semibold text-on-surface">
                       Mín. {umbralPct}% ({umbralMin} ml)
                     </span>
                   </div>
+
+                  {mostrarAjusteNivel && onAjustarVolumen && (
+                    <div className="pt-2.5 mt-1 border-t border-outline space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <label htmlFor="ficha-slider-nivel" className="font-medium text-on-surface">
+                          Nuevo volumen restante
+                        </label>
+                        <span className="font-bold text-primary tabular-nums">
+                          {volumenAjusteDraft} ml ({pctDraft}%)
+                        </span>
+                      </div>
+                      <input
+                        id="ficha-slider-nivel"
+                        type="range"
+                        min={0}
+                        max={bebidaAEditar.volumenTotalMl}
+                        step={10}
+                        value={volumenAjusteDraft}
+                        onChange={(e) => setVolumenAjusteDraft(Number(e.target.value))}
+                        className="w-full accent-primary cursor-pointer"
+                      />
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setVolumenAjusteDraft(0)}
+                            className="px-2 py-1 text-[11px] rounded-lg border border-outline bg-surface-container hover:bg-surface-container-high cursor-pointer"
+                          >
+                            Vacía
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setVolumenAjusteDraft((v) => Math.max(0, v - 50))}
+                            className="px-2 py-1 text-[11px] rounded-lg border border-outline bg-surface-container hover:bg-surface-container-high cursor-pointer"
+                          >
+                            -50 ml
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVolumenAjusteDraft((v) =>
+                                Math.min(bebidaAEditar.volumenTotalMl, v + 50)
+                              )
+                            }
+                            className="px-2 py-1 text-[11px] rounded-lg border border-outline bg-surface-container hover:bg-surface-container-high cursor-pointer"
+                          >
+                            +50 ml
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setVolumenAjusteDraft(bebidaAEditar.volumenTotalMl)}
+                            className="px-2 py-1 text-[11px] rounded-lg border border-outline bg-surface-container hover:bg-surface-container-high cursor-pointer"
+                          >
+                            Llena
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={guardandoAccion}
+                          onClick={() =>
+                            void ejecutarAccionRapida(async () => {
+                              await onAjustarVolumen(bebidaAEditar, volumenAjusteDraft);
+                              setMostrarAjusteNivel(false);
+                            })
+                          }
+                          className="px-3 py-1 text-[11px] font-semibold rounded-lg bg-primary hover:bg-primary-hover text-on-primary cursor-pointer disabled:opacity-50"
+                        >
+                          Aplicar
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -743,22 +920,46 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
             )}
           </div>
 
-          {/* Footer de Ficha Técnica */}
-          <div className="flex items-center justify-between border-t border-outline pt-4 mt-2">
+          {/* Footer de Ficha Técnica con todas las acciones */}
+          <div className="border-t border-outline pt-4 mt-2 space-y-2.5">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsModoLectura(false)}
+                className="col-span-2 sm:flex-1 px-4 py-2 text-xs font-semibold bg-primary hover:bg-primary-hover text-on-primary rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+              >
+                <span>✏️</span>
+                <span>Editar Bebida</span>
+              </button>
+              {onToggleArchivar && (
+                <button
+                  type="button"
+                  disabled={guardandoAccion}
+                  onClick={() =>
+                    void ejecutarAccionRapida(() => onToggleArchivar(bebidaAEditar))
+                  }
+                  className="px-3.5 py-2 text-xs font-medium text-on-surface bg-surface-container-high hover:bg-surface border border-outline rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {bebidaAEditar.archivada ? 'Desarchivar' : 'Archivar'}
+                </button>
+              )}
+              {onEliminar && (
+                <button
+                  type="button"
+                  disabled={guardandoAccion}
+                  onClick={() => onEliminar(bebidaAEditar)}
+                  className="px-3.5 py-2 text-xs font-medium text-status-rose bg-surface border border-status-rose/40 hover:bg-status-rose/10 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Eliminar
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-on-surface bg-surface-container-high hover:bg-surface border border-outline rounded-xl transition-colors cursor-pointer"
+              className="w-full px-4 py-2 text-xs font-medium text-on-surface-variant hover:text-on-surface bg-surface hover:bg-surface-container-high border border-outline rounded-xl transition-colors cursor-pointer"
             >
               Cerrar
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsModoLectura(false)}
-              className="px-4 py-2 text-xs font-semibold bg-primary hover:bg-primary-hover text-on-primary rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
-            >
-              <span>✏️</span>
-              <span>Editar Bebida</span>
             </button>
           </div>
         </div>
@@ -766,15 +967,28 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
     );
   }
 
+  const usarContenedorPanel = Boolean(modoInicialLectura && esEdicion);
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="bebida-form-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/50 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+      className={
+        usarContenedorPanel
+          ? 'fixed inset-0 z-50 flex items-end sm:items-stretch justify-center sm:justify-end p-0 bg-on-surface/50 backdrop-blur-xs'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/50 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150'
+      }
     >
       <div
-        className="w-full max-w-lg bg-surface-container border border-outline rounded-2xl shadow-xl p-6 text-on-surface my-8 flex flex-col gap-5 max-h-[90vh] overflow-y-auto"
+        className={
+          usarContenedorPanel
+            ? 'w-full sm:max-w-md bg-surface-container border-t sm:border-t-0 sm:border-l border-outline rounded-t-3xl sm:rounded-t-none sm:rounded-l-3xl shadow-2xl p-5 sm:p-6 text-on-surface flex flex-col gap-5 max-h-[92vh] sm:max-h-full sm:h-full overflow-y-auto'
+            : 'w-full max-w-lg bg-surface-container border border-outline rounded-2xl shadow-xl p-6 text-on-surface my-8 flex flex-col gap-5 max-h-[90vh] overflow-y-auto'
+        }
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabecera del Modal */}
