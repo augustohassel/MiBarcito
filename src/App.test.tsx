@@ -251,7 +251,8 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
     });
 
-    // Sumar 50 ml
+    // Abrir controles de ajuste y sumar 50 ml
+    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel de/i }));
     fireEvent.click(screen.getByRole('button', { name: /\+50 ml/i }));
     await waitFor(() => {
       expect(screen.getByText('300 / 750 ml (40%)')).toBeInTheDocument();
@@ -456,7 +457,8 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
     });
 
-    // Ajustar volumen +50 ml
+    // Abrir controles de ajuste y ajustar volumen +50 ml
+    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel de/i }));
     const btnMas50 = screen.getByRole('button', { name: /\+50 ml/i });
     fireEvent.click(btnMas50);
 
@@ -493,7 +495,8 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
     // Simular error de cuota / fallo en almacenamiento local
     const spySave = vi.spyOn(mockRepo, 'save').mockRejectedValueOnce(new Error('QuotaExceededError'));
 
-    // Intentar ajustar volumen
+    // Abrir controles de ajuste e intentar ajustar volumen
+    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel de/i }));
     const btnMas50 = screen.getByRole('button', { name: /\+50 ml/i });
     fireEvent.click(btnMas50);
 

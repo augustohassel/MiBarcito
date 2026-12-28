@@ -75,7 +75,7 @@ describe('BebidaCard Component', () => {
     expect(onToggle).toHaveBeenCalledWith(bebidaMock);
   });
 
-  it('permite ajuste rápido de volumen (-50ml, +50ml y 100%)', () => {
+  it('mantiene el nivel protegido al scrollear y despliega slider, atajos y pasos al tocar Ajustar', () => {
     const onAjustar = vi.fn();
     render(
       <BebidaCard
@@ -87,6 +87,24 @@ describe('BebidaCard Component', () => {
       />
     );
 
+    // Por defecto el slider NO está visible (evita toques accidentales al scrollear en móvil)
+    expect(screen.queryByRole('slider', { name: /Nivel de Whisky Single Malt/i })).not.toBeInTheDocument();
+
+    // Abrir controles de nivel con el botón "Ajustar"
+    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel de Whisky Single Malt/i }));
+
+    // Slider
+    const slider = screen.getByRole('slider', { name: /Nivel de Whisky Single Malt/i });
+    fireEvent.change(slider, { target: { value: '500' } });
+    expect(onAjustar).toHaveBeenCalledWith(bebidaMock, 500);
+
+    // Atajos Vacía / Llena
+    fireEvent.click(screen.getByRole('button', { name: /^Vacía$/i }));
+    expect(onAjustar).toHaveBeenCalledWith(bebidaMock, 0);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Llena$/i }));
+    expect(onAjustar).toHaveBeenCalledWith(bebidaMock, 700);
+
     // Click -50 ml
     fireEvent.click(screen.getByRole('button', { name: /-50 ml/i }));
     expect(onAjustar).toHaveBeenCalledWith(bebidaMock, 300);
@@ -95,9 +113,9 @@ describe('BebidaCard Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /\+50 ml/i }));
     expect(onAjustar).toHaveBeenCalledWith(bebidaMock, 400);
 
-    // Click 100%
-    fireEvent.click(screen.getByRole('button', { name: /100%/i }));
-    expect(onAjustar).toHaveBeenCalledWith(bebidaMock, 700);
+    // Cerrar controles con "Listo"
+    fireEvent.click(screen.getByRole('button', { name: /Cerrar ajuste de nivel de Whisky Single Malt/i }));
+    expect(screen.queryByRole('slider', { name: /Nivel de Whisky Single Malt/i })).not.toBeInTheDocument();
   });
 
   it('dispara onEditar y onEliminar con los datos de la bebida', () => {
@@ -269,5 +287,42 @@ describe('BebidaCard Component', () => {
     expect(onCambiarRating).toHaveBeenLastCalledWith(bebidaCalificada, undefined);
     expect(onVerFicha).not.toHaveBeenCalled();
   });
-});
 
+  it('muestra miniatura de la botella cuando hay foto y placeholder cuando no hay o falla la carga', () => {
+    const { rerender } = render(
+      <BebidaCard
+        bebida={bebidaMock}
+        onEditar={vi.fn()}
+        onEliminar={vi.fn()}
+        onToggleFavorito={vi.fn()}
+        onAjustarVolumen={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('bebida-card-foto-placeholder')).toBeInTheDocument();
+
+    const bebidaConFoto: Bebida = {
+      ...bebidaMock,
+      foto: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+    };
+
+    rerender(
+      <BebidaCard
+        bebida={bebidaConFoto}
+        onEditar={vi.fn()}
+        onEliminar={vi.fn()}
+        onToggleFavorito={vi.fn()}
+        onAjustarVolumen={vi.fn()}
+      />
+    );
+
+    const img = screen.getByAltText('Botella de Whisky Single Malt');
+    expect(img).toBeInTheDocument();
+    expect(img).toHaveAttribute('src', bebidaConFoto.foto);
+    expect(screen.queryByTestId('bebida-card-foto-placeholder')).not.toBeInTheDocument();
+
+    // Error de carga => fallback al placeholder
+    fireEvent.error(img);
+    expect(screen.getByTestId('bebida-card-foto-placeholder')).toBeInTheDocument();
+  });
+});
