@@ -867,4 +867,72 @@ describe('BebidaFormModal Component', () => {
       expect(screen.getByAltText('Botella de Aperol Spritz Base')).toHaveAttribute('src', foto);
     });
   });
+
+  describe('Acciones integradas en Ficha Técnica (Issue #72)', () => {
+    it('permite ajustar nivel, alternar favorito, calificar, archivar, eliminar y cerrar con Escape', async () => {
+      const onToggleFavorito = vi.fn().mockResolvedValue(undefined);
+      const onAjustarVolumen = vi.fn().mockResolvedValue(undefined);
+      const onToggleArchivar = vi.fn().mockResolvedValue(undefined);
+      const onEliminar = vi.fn();
+      const onCambiarRating = vi.fn().mockResolvedValue(undefined);
+      const onClose = vi.fn();
+
+      render(
+        <BebidaFormModal
+          isOpen={true}
+          bebidaAEditar={bebidaEjemplo}
+          modoInicialLectura={true}
+          onSave={vi.fn()}
+          onClose={onClose}
+          onToggleFavorito={onToggleFavorito}
+          onAjustarVolumen={onAjustarVolumen}
+          onToggleArchivar={onToggleArchivar}
+          onEliminar={onEliminar}
+          onCambiarRating={onCambiarRating}
+        />
+      );
+
+      // Favorito
+      fireEvent.click(screen.getByRole('button', { name: /favorit/i }));
+      await waitFor(() => {
+        expect(onToggleFavorito).toHaveBeenCalledWith(bebidaEjemplo);
+      });
+
+      // Rating
+      fireEvent.click(screen.getByTestId('ficha-rating-star-4'));
+      await waitFor(() => {
+        expect(onCambiarRating).toHaveBeenCalledWith(bebidaEjemplo, 4);
+      });
+
+      // Ajustar nivel
+      fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel/i }));
+      const slider = screen.getByLabelText(/Nuevo volumen restante/i);
+      fireEvent.change(slider, { target: { value: '200' } });
+      fireEvent.click(screen.getByRole('button', { name: /Aplicar/i }));
+      await waitFor(() => {
+        expect(onAjustarVolumen).toHaveBeenCalledWith(bebidaEjemplo, 200);
+      });
+
+      // Archivar
+      fireEvent.click(screen.getByRole('button', { name: /^Archivar$/i }));
+      await waitFor(() => {
+        expect(onToggleArchivar).toHaveBeenCalledWith(bebidaEjemplo);
+      });
+
+      // Eliminar
+      fireEvent.click(screen.getByRole('button', { name: /^Eliminar$/i }));
+      expect(onEliminar).toHaveBeenCalledWith(bebidaEjemplo);
+
+      // Cierre por Escape (esperar a que finalice la acción en vuelo)
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /^Archivar$/i })).not.toBeDisabled();
+      });
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+
+      // Cierre por backdrop
+      fireEvent.click(screen.getByRole('dialog'));
+      expect(onClose).toHaveBeenCalledTimes(2);
+    });
+  });
 });
