@@ -21,6 +21,13 @@
   --color-status-emerald: var(--google-emerald);
   --color-status-rose: var(--google-rose);
 
+  --color-shelf-top: var(--shelf-surface-top);
+  --color-shelf-surface: var(--shelf-surface);
+  --color-shelf-edge: var(--shelf-edge);
+  --color-shelf-on: var(--shelf-on);
+  --color-shelf-on-muted: var(--shelf-on-muted);
+  --color-shelf-track: var(--shelf-track);
+
   --font-sans: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
@@ -43,6 +50,15 @@
   --google-amber: #f9ab00;
   --google-emerald: #1e8e3e;
   --google-rose: #d93025;
+
+  /* Vitrina de Bar — Repisa de madera clara (bimodal claro/oscuro según ADR-002) */
+  --shelf-surface-top: #f2e5d3;
+  --shelf-surface: #e3ceb2;
+  --shelf-edge: #c3a47d;
+  --shelf-on: #2c2117;
+  --shelf-on-muted: #5c4632;
+  --shelf-track: rgba(44, 33, 23, 0.16);
+  --shelf-shadow: 0 10px 20px -8px rgba(84, 57, 29, 0.28), 0 2px 4px rgba(84, 57, 29, 0.12);
 }
 
 .dark {
@@ -64,10 +80,73 @@
   --google-amber: #fdd663;
   --google-emerald: #81c995;
   --google-rose: #f28b82;
+
+  /* Vitrina de Bar — Repisa de madera cálida oscura */
+  --shelf-surface-top: #524234;
+  --shelf-surface: #3d3025;
+  --shelf-edge: #261d15;
+  --shelf-on: #f5ece2;
+  --shelf-on-muted: #cbb7a3;
+  --shelf-track: rgba(245, 236, 226, 0.2);
+  --shelf-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 /* Reglas base para select nativo para evitar texto claro sobre fondo blanco */
 select option {
   background-color: var(--surface-container);
   color: var(--on-surface);
+}
+
+/* Ocultar scrollbar manteniendo el desplazamiento táctil/rueda */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Superficie y canto frontal 3D de las repisas de Vitrina de Bar */
+.vitrina-shelf-plank {
+  background: linear-gradient(
+    180deg,
+    var(--shelf-surface-top) 0%,
+    var(--shelf-surface) 24%,
+    var(--shelf-surface) 100%
+  );
+  border-bottom: 4px solid var(--shelf-edge);
+  box-shadow: var(--shelf-shadow);
+}
+
+/* Transiciones suaves para Ficha Técnica (Bottom Sheet móvil / Panel lateral escritorio) */
+@keyframes mibarcito-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes mibarcito-sheet-up {
+  from { transform: translateY(100%); opacity: 0.7; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes mibarcito-drawer-in {
+  from { transform: translateX(100%); opacity: 0.7; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.ficha-backdrop-enter {
+  animation: mibarcito-fade-in 200ms ease-out forwards;
+}
+.ficha-panel-enter {
+  animation: mibarcito-sheet-up 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@media (min-width: 640px) {
+  .ficha-panel-enter {
+    animation: mibarcito-drawer-in 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ficha-backdrop-enter,
+  .ficha-panel-enter {
+    animation: none;
+  }
 }
