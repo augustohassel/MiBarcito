@@ -97,6 +97,7 @@ describe('BebidaFormModal Component', () => {
         esFavorito: true,
         rating: undefined,
         notas: undefined,
+        foto: undefined,
         archivada: undefined,
         recomprar: undefined,
       });
@@ -691,6 +692,179 @@ describe('BebidaFormModal Component', () => {
       });
 
       vi.restoreAllMocks();
+    });
+  });
+
+  describe('Persistencia y Edición de Fotografías (Issue #27)', () => {
+    beforeEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('preserva la foto en alta manual sin Gemini API Key y permite guardarla', async () => {
+      vi.spyOn(aiConfig, 'hasGeminiApiKey').mockReturnValue(false);
+      const onSave = vi.fn();
+
+      render(<BebidaFormModal isOpen={true} onSave={onSave} onClose={vi.fn()} />);
+
+      const fileInput = screen.getByLabelText(/Cargar foto de botella/i);
+      fireEvent.change(fileInput, {
+        target: { files: [new File(['img-bytes'], 'gin.jpg', { type: 'image/jpeg' })] },
+      });
+
+      await waitFor(() => {
+        expect(screen.getByAltText('Foto de la botella tomada')).toBeInTheDocument();
+      });
+
+      fireEvent.change(screen.getByLabelText(/Nombre de la Bebida/i), {
+        target: { value: 'Gin Mare' },
+      });
+      fireEvent.change(screen.getByLabelText(/Marca \/ Destilería/i), {
+        target: { value: 'Gin Mare' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Crear Bebida/i }));
+
+      await waitFor(() => {
+        expect(onSave).toHaveBeenCalledWith(
+          expect.objectContaining({
+            nombre: 'Gin Mare',
+            foto: expect.stringMatching(/^data:image\/jpeg;base64,/),
+          })
+        );
+      });
+    });
+
+    it('permite ver, cambiar y quitar la foto en modo edición sin disparar Gemini IA', async () => {
+      const spyAnalizar = vi.spyOn(geminiService, 'analizarFotoBotella');
+      vi.spyOn(aiConfig, 'hasGeminiApiKey').mockReturnValue(true);
+      const onSave = vi.fn();
+      const fotoInicial = 'data:image/jpeg;base64,AAAA';
+
+      render(
+        <BebidaFormModal
+          isOpen={true}
+          bebidaAEditar={{ ...bebidaEjemplo, foto: fotoInicial }}
+          onSave={onSave}
+          onClose={vi.fn()}
+        />
+      );
+
+      // Muestra la foto actual
+      const img = screen.getByAltText('Foto de la botella tomada');
+      expect(img).toHaveAttribute('src', fotoInicial);
+
+      // Reemplaza la foto sin llamar a Gemini
+      const fileInput = screen.getByLabelText(/Cargar foto de botella/i);
+      fireEvent.change(fileInput, {
+        target: { files: [new File(['nueva-img'], 'nueva.png', { type: 'image/png' })] },
+      });
+
+      await waitFor(() => {
+        expect(screen.getByAltText('Foto de la botella tomada').getAttribute('src')).toContain(
+          'data:image/png;base64,'
+        );
+      });
+      expect(spyAnalizar).not.toHaveBeenCalled();
+
+      // Quita la foto y guarda
+      fireEvent.click(screen.getByRole('button', { name: /Quitar foto/i }));
+      expect(screen.queryByAltText('Foto de la botella tomada')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Guardar Cambios/i }));
+      await waitFor(() => {
+        expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ foto: undefined }));
+      });
+    });
+
+    it('muestra error ante archivo incompatible sin foto previa y conserva la foto previa si existía', async () => {
+      const fotoPrevia = 'data:image/jpeg;base64,PREVIA==';
+      const { rerender } = render(
+        <BebidaFormModal isOpen={true} onSave={vi.fn()} onClose={vi.fn()} />
+      );
+
+      // Sin foto previa: debe mostrar igualmente el mensaje de error
+      fireEvent.change(screen.getByLabelText(/Cargar foto de botella/i), {
+        target: { files: [new File(['hola'], 'nota.txt', { type: 'text/plain' })] },
+      });
+
+      await waitFor(() => {
+        expect(
+          screen.getByText('Formato de imagen no compatible. Usá JPEG, PNG o WebP.')
+        ).toBeInTheDocument();
+      });
+
+      // Con foto previa: muestra error y mantiene la foto intacta
+      rerender(
+        <BebidaFormModal
+          isOpen={true}
+          bebidaAEditar={{ ...bebidaEjemplo, foto: fotoPrevia }}
+          onSave={vi.fn()}
+          onClose={vi.fn()}
+        />
+      );
+
+      fireEvent.change(screen.getByLabelText(/Cargar foto de botella/i), {
+        target: { files: [new File(['GIF89a'], 'anim.gif', { type: 'image/gif' })] },
+      });
+
+      await waitFor(() => {
+        expect(
+          screen.getByText('Formato de imagen no compatible. Usá JPEG, PNG o WebP.')
+        ).toBeInTheDocument();
+        expect(screen.getByAltText('Foto de la botella tomada')).toHaveAttribute('src', fotoPrevia);
+      });
+    });
+
+    it('maneja QuotaExceededError manteniendo el modal abierto y permitiendo guardar sin foto', async () => {
+      const onSave = vi
+        .fn()
+        .mockRejectedValueOnce(new DOMException('Quota exceeded', 'QuotaExceededError'))
+        .mockResolvedValueOnce(undefined);
+      const onClose = vi.fn();
+
+      render(
+        <BebidaFormModal
+          isOpen={true}
+          bebidaAEditar={{ ...bebidaEjemplo, foto: 'data:image/jpeg;base64,AAAA' }}
+          onSave={onSave}
+          onClose={onClose}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Guardar Cambios/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText(/almacenamiento local está lleno/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Guardar sin foto/i })).toBeInTheDocument();
+      });
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: /Guardar sin foto/i }));
+
+      await waitFor(() => {
+        expect(onSave).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({
+            nombre: 'Aperol Spritz Base',
+            foto: undefined,
+          })
+        );
+        expect(onClose).toHaveBeenCalled();
+      });
+    });
+
+    it('muestra la foto en modo Ficha Técnica cuando existe', () => {
+      const foto = 'data:image/jpeg;base64,FICHA==';
+      render(
+        <BebidaFormModal
+          isOpen={true}
+          bebidaAEditar={{ ...bebidaEjemplo, foto }}
+          modoInicialLectura={true}
+          onSave={vi.fn()}
+          onClose={vi.fn()}
+        />
+      );
+
+      expect(screen.getByAltText('Botella de Aperol Spritz Base')).toHaveAttribute('src', foto);
     });
   });
 });

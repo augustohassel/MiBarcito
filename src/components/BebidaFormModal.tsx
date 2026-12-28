@@ -9,9 +9,10 @@ import {
   calcularPorcentajeRestante,
   estaEnAlertaStockBajo,
   obtenerClaveProductoBebida,
+  normalizarFoto,
 } from '../domain/models/bebida';
 import { CATEGORIAS_PREDETERMINADAS } from '../domain/models/categoria';
-import { compressAndResizeImage } from '../utils/image-processor';
+import { compressImageForStorage, isQuotaExceededError } from '../utils/image-processor';
 import { analizarFotoBotella } from '../domain/services/gemini-botella.service';
 import { hasGeminiApiKey } from '../infrastructure/ai/ai-config';
 import { StarRating } from './StarRating';
@@ -30,6 +31,7 @@ export interface BebidaFormValues {
   esFavorito: boolean;
   rating?: number;
   notas?: string;
+  foto?: string;
   archivada?: boolean;
   recomprar?: boolean;
 }
@@ -58,6 +60,7 @@ const VALORES_INICIALES: BebidaFormValues = {
   esFavorito: false,
   rating: undefined,
   notas: '',
+  foto: undefined,
   archivada: false,
   recomprar: undefined,
 };
@@ -115,19 +118,40 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
 
   // Estados de IA y Carga por Foto
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [fotoLoadError, setFotoLoadError] = useState(false);
+  const [fichaFotoError, setFichaFotoError] = useState(false);
+  const [quotaErrorPending, setQuotaErrorPending] = useState(false);
   const [isAnalyzingPhoto, setIsAnalyzingPhoto] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiSuccessMessage, setAiSuccessMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    setFotoLoadError(false);
+  }, [fotoPreview]);
+
+  useEffect(() => {
+    setFichaFotoError(false);
+  }, [bebidaAEditar?.foto]);
+
   const procesarArchivoImagen = async (file: File) => {
     setAiError(null);
     setAiSuccessMessage(null);
+    setQuotaErrorPending(false);
 
     try {
-      const processed = await compressAndResizeImage(file);
+      const processed = await compressImageForStorage(file);
       setFotoPreview(processed.dataUrl);
+      setFormData((prev) => ({
+        ...prev,
+        foto: processed.dataUrl,
+      }));
+
+      // En modo edición solo se actualiza la foto de la bebida sin disparar Gemini IA
+      if (bebidaAEditar) {
+        return;
+      }
 
       if (!hasGeminiApiKey()) {
         setAiError(
@@ -249,9 +273,11 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
       );
     } catch (err) {
       console.error('Error al procesar la fotografía:', err);
-      setAiError(
-        'Ocurrió un inconveniente al procesar la foto. Podés completar los datos manualmente con la imagen como guía.'
-      );
+      const mensaje =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Ocurrió un inconveniente al procesar la foto. Podés completar los datos manualmente con la imagen como guía.';
+      setAiError(mensaje);
     } finally {
       setIsAnalyzingPhoto(false);
     }
@@ -283,11 +309,13 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
         esFavorito: bebidaAEditar.esFavorito ?? false,
         rating: bebidaAEditar.rating,
         notas: bebidaAEditar.notas ?? '',
+        foto: normalizarFoto(bebidaAEditar.foto),
         archivada: bebidaAEditar.archivada ?? false,
         recomprar: bebidaAEditar.recomprar,
       });
       ratingTocadoManualmenteRef.current = false;
-      setFotoPreview(null);
+      setFotoPreview(normalizarFoto(bebidaAEditar.foto) ?? null);
+      setQuotaErrorPending(false);
       setAiError(null);
       setAiSuccessMessage(null);
     } else {
@@ -296,9 +324,11 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
         categoria: opcionesCategorias[0]?.value || 'destilado',
         subcategoria: '',
         rating: undefined,
+        foto: undefined,
       });
       ratingTocadoManualmenteRef.current = false;
       setFotoPreview(null);
+      setQuotaErrorPending(false);
       setAiError(null);
       setAiSuccessMessage(null);
 
@@ -383,15 +413,16 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
     e.target.value = '';
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const datosParaGuardar: BebidaFormValues = {
-      ...formData,
-      subcategoria: formData.subcategoria?.trim() ? formData.subcategoria.trim() : undefined,
-      notas: formData.notas?.trim() ? formData.notas.trim() : undefined,
-      archivada: formData.archivada ? true : undefined,
-      recomprar: formData.recomprar,
-    };
+  const construirDatosParaGuardar = (omitirFoto = false): BebidaFormValues => ({
+    ...formData,
+    subcategoria: formData.subcategoria?.trim() ? formData.subcategoria.trim() : undefined,
+    notas: formData.notas?.trim() ? formData.notas.trim() : undefined,
+    foto: omitirFoto ? undefined : normalizarFoto(formData.foto),
+    archivada: formData.archivada ? true : undefined,
+    recomprar: formData.recomprar,
+  });
+
+  const ejecutarGuardado = async (datosParaGuardar: BebidaFormValues) => {
     const resultadoErrores = validarBebida(
       datosParaGuardar,
       opcionesCategorias.map((c) => c.value)
@@ -404,14 +435,44 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
 
     try {
       setIsSubmitting(true);
+      setQuotaErrorPending(false);
       await onSave(datosParaGuardar);
       onClose();
     } catch (err) {
       console.error('Error al guardar bebida:', err);
-      setErrores({ general: 'Ocurrió un error al guardar la bebida' });
+      if (isQuotaExceededError(err)) {
+        setQuotaErrorPending(true);
+        setErrores({
+          general:
+            'El almacenamiento local está lleno (QuotaExceededError). Podés guardar los datos textuales de la bebida sin la fotografía.',
+        });
+      } else {
+        setErrores({ general: 'Ocurrió un error al guardar la bebida' });
+      }
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await ejecutarGuardado(construirDatosParaGuardar(false));
+  };
+
+  const handleGuardarSinFoto = async () => {
+    await ejecutarGuardado(construirDatosParaGuardar(true));
+  };
+
+  const handleQuitarFoto = () => {
+    setFotoPreview(null);
+    setFotoLoadError(false);
+    setQuotaErrorPending(false);
+    setFormData((prev) => ({
+      ...prev,
+      foto: undefined,
+    }));
+    setAiError(null);
+    setAiSuccessMessage(null);
   };
 
   const esEdicion = Boolean(bebidaAEditar);
@@ -477,42 +538,40 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
 
           {/* Cuerpo de la Ficha Técnica */}
           <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-surface border border-outline flex items-start justify-between gap-3">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-surface-container-high text-primary border border-outline">
-                    {categoriaFichaLabel}
-                  </span>
-                  {subcategoriaFichaValida && (
-                    <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-surface-container-high text-secondary border border-outline">
-                      {subcategoriaFichaValida}
-                    </span>
-                  )}
-                  {bajoStockFicha && (
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-status-amber/20 text-status-amber border border-status-amber/30 flex items-center gap-1">
-                      ⚠️ Stock Bajo
-                    </span>
-                  )}
-                </div>
-                <h3 className="text-xl font-bold text-on-surface truncate" title={bebidaAEditar.nombre}>
-                  {bebidaAEditar.nombre}
-                </h3>
-                <p className="text-sm text-on-surface-variant truncate" title={bebidaAEditar.marca}>
-                  {bebidaAEditar.marca}
-                </p>
-                <div className="mt-2">
-                  <StarRating
-                    rating={bebidaAEditar.rating}
-                    readOnly
-                    size="sm"
-                    showValue
-                    testIdPrefix="ficha-rating"
+            {/* Banner Visual Protagonista */}
+            <div className="relative h-56 w-full rounded-xl overflow-hidden border border-outline bg-surface-container-high">
+              {bebidaAEditar.foto && !fichaFotoError ? (
+                <>
+                  <img
+                    src={bebidaAEditar.foto}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-45 pointer-events-none select-none"
                   />
+                  <img
+                    src={bebidaAEditar.foto}
+                    alt={`Botella de ${bebidaAEditar.nombre}`}
+                    onError={() => setFichaFotoError(true)}
+                    className="relative z-10 w-full h-full object-contain p-3 drop-shadow-sm"
+                  />
+                </>
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="w-full h-full flex items-center justify-center bg-gradient-to-br from-surface-container-high via-surface to-primary/10"
+                >
+                  <span className="text-6xl opacity-50">🍾</span>
                 </div>
-              </div>
+              )}
+
+              {bajoStockFicha && (
+                <span className="absolute bottom-3 left-3 z-20 text-[11px] font-bold px-2.5 py-1 rounded-full bg-status-amber/90 backdrop-blur-xs text-on-surface border border-status-amber shadow-xs flex items-center gap-1">
+                  ⚠️ Stock Bajo
+                </span>
+              )}
               {bebidaAEditar.esFavorito && (
                 <span
-                  className="text-xs font-semibold px-2.5 py-1 rounded-xl bg-status-rose/15 text-status-rose border border-status-rose/30 flex items-center gap-1 shrink-0"
+                  className="absolute top-3 right-3 z-20 text-xs font-semibold px-2.5 py-1 rounded-full bg-surface/90 backdrop-blur-xs text-status-rose border border-status-rose/40 shadow-xs flex items-center gap-1"
                   title="Bebida favorita"
                 >
                   ♥ Favorito
@@ -520,31 +579,77 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
               )}
             </div>
 
-            {/* Nivel de Botella */}
-            <div className="p-4 rounded-xl bg-surface border border-outline space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-on-surface-variant font-medium">Nivel de Botella</span>
-                <span className="font-bold text-on-surface">
-                  {bebidaAEditar.volumenRestanteMl} / {bebidaAEditar.volumenTotalMl} ml ({porcentajeFicha}%)
+            {/* Identidad */}
+            <div className="px-1">
+              <div className="flex items-center gap-2 flex-wrap mb-1.5">
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-surface-container-high text-primary border border-outline">
+                  {categoriaFichaLabel}
                 </span>
+                {subcategoriaFichaValida && (
+                  <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-surface-container-high text-secondary border border-outline">
+                    {subcategoriaFichaValida}
+                  </span>
+                )}
               </div>
-              <div className="w-full h-3 bg-surface-container-high rounded-full overflow-hidden border border-outline">
-                <div
-                  className={`h-full transition-all duration-300 rounded-full ${
-                    bajoStockFicha
-                      ? 'bg-gradient-to-r from-status-amber to-status-rose'
-                      : 'bg-primary'
-                  }`}
-                  style={{ width: `${porcentajeFicha}%` }}
+              <h3 className="text-xl font-bold text-on-surface leading-snug" title={bebidaAEditar.nombre}>
+                {bebidaAEditar.nombre}
+              </h3>
+              <p className="text-sm text-on-surface-variant" title={bebidaAEditar.marca}>
+                {bebidaAEditar.marca}
+              </p>
+              <div className="mt-2">
+                <StarRating
+                  rating={bebidaAEditar.rating}
+                  readOnly
+                  size="sm"
+                  showValue
+                  testIdPrefix="ficha-rating"
                 />
               </div>
-              <div className="flex items-center justify-between text-[11px] text-on-surface-variant pt-1">
-                <span>Umbral de alerta mínima de reposición:</span>
-                <span className="font-semibold text-on-surface">
-                  {bebidaAEditar.stockMinimoMl ?? 150} ml
-                </span>
-              </div>
             </div>
+
+            {/* Nivel de Botella con marca de umbral mínimo */}
+            {(() => {
+              const umbralMin = bebidaAEditar.stockMinimoMl ?? 150;
+              const umbralPct =
+                bebidaAEditar.volumenTotalMl > 0
+                  ? Math.min(100, Math.max(0, Math.round((umbralMin / bebidaAEditar.volumenTotalMl) * 100)))
+                  : 0;
+              return (
+                <div className="p-4 rounded-xl bg-surface border border-outline space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-on-surface-variant font-medium">Nivel de Botella</span>
+                    <span className="font-bold text-on-surface tabular-nums">
+                      {bebidaAEditar.volumenRestanteMl} / {bebidaAEditar.volumenTotalMl} ml ({porcentajeFicha}%)
+                    </span>
+                  </div>
+                  <div className="relative w-full h-3 bg-surface-container-high rounded-full border border-outline">
+                    <div
+                      className={`h-full transition-all duration-300 rounded-full ${
+                        bajoStockFicha
+                          ? 'bg-gradient-to-r from-status-amber to-status-rose'
+                          : 'bg-primary'
+                      }`}
+                      style={{ width: `${porcentajeFicha}%` }}
+                    />
+                    {umbralPct > 0 && umbralPct < 100 && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute top-[-3px] bottom-[-3px] w-0.5 bg-on-surface/50 rounded-full"
+                        style={{ left: `${umbralPct}%` }}
+                        title={`Umbral mínimo: ${umbralMin} ml`}
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-on-surface-variant pt-1">
+                    <span>Umbral de alerta mínima de reposición:</span>
+                    <span className="font-semibold text-on-surface">
+                      Mín. {umbralPct}% ({umbralMin} ml)
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Grilla de Atributos */}
             <div className="grid grid-cols-2 gap-3">
@@ -692,28 +797,30 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
                 <span>Ficha</span>
               </button>
             )}
-            {!esEdicion && (
-              <>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={handleFileInputChange}
-                  aria-label="Cargar foto de botella"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isAnalyzingPhoto}
-                  className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-secondary/15 text-secondary border border-secondary/30 hover:bg-secondary/25 transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                  title="Capturar o subir foto para autocompletar con Gemini IA"
-                >
-                  <span>📸</span>
-                  <span>{fotoPreview ? 'Cambiar Foto' : 'Autocompletar con Foto'}</span>
-                </button>
-              </>
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+              className="hidden"
+              onChange={handleFileInputChange}
+              aria-label="Cargar foto de botella"
+            />
+            {!fotoPreview && (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isAnalyzingPhoto}
+                className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-secondary/15 text-secondary border border-secondary/30 hover:bg-secondary/25 transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                title={
+                  esEdicion
+                    ? 'Subir o cambiar la fotografía de esta botella'
+                    : 'Capturar o subir foto de referencia (con reconocimiento IA si hay API Key)'
+                }
+              >
+                <span>📸</span>
+                <span>{esEdicion ? 'Subir foto' : 'Autocompletar con Foto'}</span>
+              </button>
             )}
             <button
               type="button"
@@ -726,32 +833,31 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
           </div>
         </div>
 
-        {/* Panel de Foto y Estado de Reconocimiento IA */}
-        {fotoPreview && (
+        {/* Panel de Foto y Estado de Reconocimiento IA / Errores de Archivo */}
+        {(fotoPreview || aiError || aiSuccessMessage || isAnalyzingPhoto) && (
           <div className="flex items-start gap-3 p-3 bg-surface rounded-xl border border-outline animate-in fade-in duration-150">
-            <div className="relative shrink-0">
-              <img
-                src={fotoPreview}
-                alt="Foto de la botella tomada"
-                className="w-16 h-20 object-cover rounded-lg border border-outline shadow-xs bg-surface-container-high"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setFotoPreview(null);
-                  setAiError(null);
-                  setAiSuccessMessage(null);
-                }}
-                className="absolute -top-1.5 -right-1.5 bg-surface-container-high text-on-surface-variant hover:text-error rounded-full p-0.5 border border-outline text-[10px] w-4 h-4 flex items-center justify-center cursor-pointer"
-                title="Quitar foto de referencia"
-                aria-label="Quitar foto de referencia"
-              >
-                ✕
-              </button>
-            </div>
+            {fotoPreview && (
+              <div className="relative shrink-0">
+                {!fotoLoadError ? (
+                  <img
+                    src={fotoPreview}
+                    alt="Foto de la botella tomada"
+                    onError={() => setFotoLoadError(true)}
+                    className="w-16 h-20 object-cover rounded-lg border border-outline shadow-xs bg-surface-container-high"
+                  />
+                ) : (
+                  <div
+                    aria-hidden="true"
+                    className="w-16 h-20 rounded-lg border border-outline bg-surface-container-high flex items-center justify-center text-2xl opacity-60"
+                  >
+                    🍾
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex-1 text-xs space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-semibold text-on-surface flex items-center gap-1">
                   <span>📸</span> Foto de Referencia
                 </span>
@@ -759,6 +865,25 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
                   <span className="text-[11px] text-primary animate-pulse font-medium">
                     Analizando con Gemini...
                   </span>
+                )}
+                {fotoPreview && !isAnalyzingPhoto && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-surface-container-high hover:bg-surface text-primary border border-outline cursor-pointer"
+                    >
+                      Cambiar foto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleQuitarFoto}
+                      className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-status-rose/10 hover:bg-status-rose/20 text-status-rose border border-status-rose/30 cursor-pointer"
+                      aria-label="Quitar foto"
+                    >
+                      Quitar foto
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -777,7 +902,10 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
               )}
 
               {aiError && !isAnalyzingPhoto && (
-                <div className="p-2 rounded-lg bg-status-rose/10 border border-status-rose/30 text-status-rose text-[11px] font-medium flex flex-col gap-1">
+                <div
+                  role="alert"
+                  className="p-2 rounded-lg bg-status-rose/10 border border-status-rose/30 text-status-rose text-[11px] font-medium flex flex-col gap-1"
+                >
                   <div className="flex items-start gap-1">
                     <span>⚠️</span>
                     <span>{aiError}</span>
@@ -801,8 +929,21 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
         )}
 
         {errores.general && (
-          <div className="p-3 rounded-xl bg-status-rose/10 border border-status-rose/30 text-status-rose text-xs">
-            {errores.general}
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-status-rose/10 border border-status-rose/30 text-status-rose text-xs flex flex-col gap-2"
+          >
+            <span>{errores.general}</span>
+            {quotaErrorPending && (
+              <button
+                type="button"
+                onClick={handleGuardarSinFoto}
+                disabled={isSubmitting}
+                className="self-start px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary-hover text-on-primary transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Guardar sin foto
+              </button>
+            )}
           </div>
         )}
 
@@ -1045,20 +1186,40 @@ export const BebidaFormModal: React.FC<BebidaFormModalProps> = ({
             </div>
 
             <div>
-              <label htmlFor="stockMinimoMl" className="block text-xs font-medium text-on-surface-variant mb-1">
-                Alerta Bajo (ml)
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="stockMinimoPct" className="block text-xs font-medium text-on-surface-variant">
+                  Alerta Bajo (%)
+                </label>
+                {formData.stockMinimoMl !== undefined && (
+                  <span className="text-[10px] text-on-surface-variant tabular-nums">
+                    = {formData.stockMinimoMl} ml
+                  </span>
+                )}
+              </div>
               <input
-                id="stockMinimoMl"
-                name="stockMinimoMl"
+                id="stockMinimoPct"
+                name="stockMinimoPct"
                 type="number"
                 min="0"
-                step="50"
-                placeholder="Ej. 200"
-                value={formData.stockMinimoMl ?? ''}
+                max="100"
+                step="5"
+                placeholder="Ej. 20"
+                value={
+                  formData.stockMinimoMl !== undefined && formData.volumenTotalMl > 0
+                    ? Math.round((formData.stockMinimoMl / formData.volumenTotalMl) * 100)
+                    : ''
+                }
                 onChange={(e) => {
-                  const val = e.target.value === '' ? undefined : parseFloat(e.target.value);
-                  handleChange('stockMinimoMl', val);
+                  if (e.target.value === '') {
+                    handleChange('stockMinimoMl', undefined);
+                    return;
+                  }
+                  const pct = Math.min(100, Math.max(0, parseFloat(e.target.value)));
+                  const ml =
+                    formData.volumenTotalMl > 0
+                      ? Math.round((formData.volumenTotalMl * pct) / 100)
+                      : 0;
+                  handleChange('stockMinimoMl', ml);
                 }}
                 className={`w-full px-3 py-2 bg-surface border rounded-xl text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary transition-colors ${
                   errores.stockMinimoMl ? 'border-status-rose ring-1 ring-status-rose' : 'border-outline'

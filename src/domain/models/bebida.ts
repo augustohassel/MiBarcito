@@ -33,10 +33,29 @@ export interface Bebida {
   esFavorito?: boolean;
   rating?: number;
   notas?: string;
+  foto?: string;
   archivada?: boolean;
   recomprar?: boolean;
   fechaCreacion: string;
   fechaActualizacion: string;
+}
+
+const DATA_URL_FOTO_REGEX = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+/**
+ * Normaliza el campo foto: cadena vacía/espacios se convierten en undefined.
+ */
+export function normalizarFoto(foto?: string): string | undefined {
+  if (typeof foto !== 'string') return undefined;
+  const trimmed = foto.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * Verifica que una cadena sea un Data URL base64 válido en formato JPEG, PNG o WebP.
+ */
+export function esDataUrlFotoValido(foto: string): boolean {
+  return DATA_URL_FOTO_REGEX.test(foto.trim());
 }
 
 /**
@@ -132,6 +151,12 @@ export function validarBebida(
     }
   }
 
+  // Fotografía opcional (Data URL base64 JPEG, PNG o WebP)
+  const fotoNormalizada = normalizarFoto(datos.foto);
+  if (fotoNormalizada !== undefined && !esDataUrlFotoValido(fotoNormalizada)) {
+    errores.foto = 'La fotografía debe ser una imagen JPEG, PNG o WebP válida';
+  }
+
   return errores;
 }
 
@@ -195,4 +220,3 @@ export function obtenerClaveProductoBebida(
   if (!marcaNorm || !nombreNorm) return '';
   return `${marcaNorm}::${nombreNorm}`;
 }
-

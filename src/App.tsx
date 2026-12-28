@@ -26,6 +26,7 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { ConfiguracionModal, TabConfig } from './components/ConfiguracionModal';
 import { MetricasValoracionModal } from './components/MetricasValoracionModal';
 import { AlertasStockModal } from './components/AlertasStockModal';
+import { isQuotaExceededError } from './utils/image-processor';
 import { hasGeminiApiKey } from './infrastructure/ai/ai-config';
 import {
   FiltrosEstado,
@@ -322,6 +323,12 @@ export function App() {
           .filter((b) => original || b.id !== id)
           .map((b) => mapaSnapshots.get(b.id) ?? b)
       );
+      if (isQuotaExceededError(err)) {
+        setToastMensaje(
+          'Espacio de almacenamiento local insuficiente (QuotaExceededError). Podés guardar la bebida sin foto.'
+        );
+        throw err;
+      }
       setToastMensaje(
         'No se pudo guardar la bebida: error al persistir en el almacenamiento local.'
       );

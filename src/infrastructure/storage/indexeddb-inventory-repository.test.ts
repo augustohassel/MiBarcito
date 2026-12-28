@@ -62,6 +62,22 @@ describe('Capa de Persistencia de Inventario', () => {
       await idbRepo.delete('b-1');
       expect(await idbRepo.getById('b-1')).toBeUndefined();
     });
+
+    it('persiste, reemplaza, quita y elimina la foto junto con la bebida en IndexedDB', async () => {
+      const foto = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+      await idbRepo.save({ ...itemMock, foto });
+
+      const conFoto = await idbRepo.getById('b-1');
+      expect(conFoto?.foto).toBe(foto);
+
+      // Quitar foto
+      await idbRepo.save({ ...itemMock, foto: undefined });
+      const sinFoto = await idbRepo.getById('b-1');
+      expect(sinFoto?.foto).toBeUndefined();
+
+      // Eliminar bebida borra el registro completo
+      await idbRepo.delete('b-1');
+      expect(await idbRepo.getById('b-1')).toBeUndefined();
+    });
   });
 });
-

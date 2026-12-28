@@ -1,9 +1,12 @@
 /**
  * Utilidad de procesamiento, redimensionamiento y compresión de imágenes en el cliente.
- * Optimiza fotografías tomadas con cámaras de smartphones (10-25 MB)
- * a una resolución máxima adecuada (1280px) en JPEG (< 800 KB) para enviar a Gemini API
- * sin sobrecargar memoria ni ancho de banda.
+ * Valida tipos MIME compatibles (JPEG, PNG, WebP) y optimiza fotografías para
+ * reconocimiento con Gemini API y persistencia segura en IndexedDB y Cloud Firestore.
  */
+
+export const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const MAX_STORAGE_IMAGE_BYTES = 250_000;
+const FALLBACK_QUALITIES = [0.5, 0.35] as const;
 
 export interface ProcessedImage {
   base64Data: string; // Base64 puro sin prefijo data:image/... para Gemini inlineData
@@ -17,6 +20,33 @@ export interface ImageProcessOptions {
   maxWidth?: number;
   maxHeight?: number;
   quality?: number; // 0.1 a 1.0 (default 0.8)
+  maxDataUrlBytes?: number; // Límite opcional sobre la longitud del Data URL resultante
+}
+
+export const DEFAULT_STORAGE_IMAGE_OPTIONS: Required<ImageProcessOptions> = {
+  maxWidth: 600,
+  maxHeight: 600,
+  quality: 0.7,
+  maxDataUrlBytes: MAX_STORAGE_IMAGE_BYTES,
+};
+
+/**
+ * Detecta si un error corresponde a falta de cuota de almacenamiento local (QuotaExceededError).
+ */
+export function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; code?: number; message?: string };
+  if (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+    return true;
+  }
+  if (e.code === 22 || e.code === 1014) {
+    return true;
+  }
+  return typeof e.message === 'string' && /quota\s*exceeded/i.test(e.message);
+}
+
+function isAllowedMimeType(mimeType: string): boolean {
+  return (ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(mimeType.toLowerCase());
 }
 
 /**
@@ -33,22 +63,34 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 
 /**
  * Redimensiona y comprime una imagen utilizando Canvas manteniendo el aspect ratio.
+ * Valida estrictamente JPEG, PNG o WebP.
  */
 export async function compressAndResizeImage(
   file: File,
   options: ImageProcessOptions = {}
 ): Promise<ProcessedImage> {
-  const { maxWidth = 1280, maxHeight = 1280, quality = 0.8 } = options;
+  const { maxWidth = 1280, maxHeight = 1280, quality = 0.8, maxDataUrlBytes } = options;
 
-  // Validar tipo de archivo
-  if (!file.type.startsWith('image/')) {
-    throw new Error('El archivo seleccionado no es una imagen válida.');
+  // Validar tipo MIME permitido (JPEG, PNG o WebP)
+  if (!isAllowedMimeType(file.type)) {
+    throw new Error('Formato de imagen no compatible. Usá JPEG, PNG o WebP.');
   }
 
   const originalDataUrl = await readFileAsDataUrl(file);
 
+  const exceedsBudget = (dataUrl: string) =>
+    maxDataUrlBytes !== undefined && dataUrl.length > maxDataUrlBytes;
+
+  const errorExceso = () =>
+    new Error(
+      'La imagen supera el tamaño máximo permitido (~250 KB) incluso comprimida. Probá con otra foto.'
+    );
+
   // Si no estamos en entorno con DOM
   if (typeof window === 'undefined' || typeof document === 'undefined') {
+    if (exceedsBudget(originalDataUrl)) {
+      throw errorExceso();
+    }
     const parts = originalDataUrl.split(',');
     return {
       base64Data: parts[1] || '',
@@ -59,12 +101,16 @@ export async function compressAndResizeImage(
     };
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let isResolved = false;
 
     const finish = (dataUrl: string, mime: string) => {
       if (isResolved) return;
       isResolved = true;
+      if (exceedsBudget(dataUrl)) {
+        reject(errorExceso());
+        return;
+      }
       const b64 = dataUrl.split(',')[1] || '';
       resolve({
         base64Data: b64,
@@ -120,10 +166,17 @@ export async function compressAndResizeImage(
 
       ctx.drawImage(img, 0, 0, width, height);
 
-      // Exportar en JPEG optimizado
+      // Exportar en JPEG optimizado con reintentos de menor calidad si supera el tope
       const mimeType = 'image/jpeg';
       try {
-        const compressedDataUrl = canvas.toDataURL(mimeType, quality);
+        let compressedDataUrl = canvas.toDataURL(mimeType, quality);
+        if (exceedsBudget(compressedDataUrl)) {
+          for (const fallbackQuality of FALLBACK_QUALITIES) {
+            if (fallbackQuality >= quality) continue;
+            compressedDataUrl = canvas.toDataURL(mimeType, fallbackQuality);
+            if (!exceedsBudget(compressedDataUrl)) break;
+          }
+        }
         finish(compressedDataUrl, mimeType);
       } catch {
         finish(originalDataUrl, file.type || 'image/jpeg');
@@ -142,4 +195,12 @@ export async function compressAndResizeImage(
 
     img.src = originalDataUrl;
   });
+}
+
+/**
+ * Preset liviano para persistencia de fotografías de botellas en IndexedDB y Cloud Firestore.
+ * Máx. 600 px, JPEG calidad 0.7 (reintenta 0.5 / 0.35 si supera ~250 KB en Data URL).
+ */
+export function compressImageForStorage(file: File): Promise<ProcessedImage> {
+  return compressAndResizeImage(file, DEFAULT_STORAGE_IMAGE_OPTIONS);
 }
