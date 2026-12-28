@@ -20,7 +20,7 @@ import {
   calcularMetricasValoracion,
   obtenerBebidasEnAlertaStock,
 } from './domain/services/metricas-bar';
-import { BebidaCard } from './components/BebidaCard';
+import { VitrinaBar } from './components/VitrinaBar';
 import { BebidaFormModal, BebidaFormValues } from './components/BebidaFormModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ConfiguracionModal, TabConfig } from './components/ConfiguracionModal';
@@ -48,7 +48,9 @@ import { AlmacenView } from './components/AlmacenView';
 const FILTROS_DEFAULT: FiltrosEstado = {
   busqueda: '',
   categoria: 'todas',
+  subcategoria: 'todas',
   soloFavoritos: false,
+  soloStockBajo: false,
   estadoBotella: 'activas',
   orden: 'nombre_asc',
 };
@@ -341,9 +343,15 @@ export function App() {
 
   const handleConfirmarEliminar = async () => {
     if (!bebidaAEliminar) return;
+    const idEliminada = bebidaAEliminar.id;
     try {
-      await repository.delete(bebidaAEliminar.id);
+      await repository.delete(idEliminada);
       setBebidaAEliminar(null);
+      if (bebidaAEditar?.id === idEliminada) {
+        setIsFormOpen(false);
+        setBebidaAEditar(null);
+        setModoLecturaModal(false);
+      }
       await loadBebidas(true);
     } catch (err) {
       console.error('Error al eliminar bebida:', err);
@@ -396,17 +404,27 @@ export function App() {
     );
   };
 
-  const handleToggleArchivar = (bebida: Bebida) => {
+  const handleToggleArchivar = async (bebida: Bebida) => {
     const actualizada: Bebida = {
       ...bebida,
       archivada: !bebida.archivada,
       fechaActualizacion: new Date().toISOString(),
     };
-    return persistirBebidaOptimista(
+    await persistirBebidaOptimista(
       actualizada,
       bebida,
       'No se pudo modificar el estado de la botella: error al guardar en el almacenamiento local.'
     );
+    // Si se archiva una botella mientras el filtro está en "activas", cerrar la Ficha Técnica
+    if (
+      actualizada.archivada &&
+      (filtros.estadoBotella ?? 'activas') === 'activas' &&
+      bebidaAEditar?.id === bebida.id &&
+      modoLecturaModal
+    ) {
+      setIsFormOpen(false);
+      setModoLecturaModal(false);
+    }
   };
 
   const handleCambiarRatingBebida = async (bebida: Bebida, nuevoRating?: number) => {
@@ -873,21 +891,7 @@ export function App() {
               </button>
             </div>
 
-            {/* Barra de Filtros, Búsqueda y Ordenamiento */}
-            <InventarioFiltros
-              filtros={filtros}
-              onChange={setFiltros}
-              totalResultados={bebidasFiltradas.length}
-              totalBebidas={
-                filtros.estadoBotella === 'todas'
-                  ? bebidas.length
-                  : filtros.estadoBotella === 'archivadas'
-                    ? botellasArchivadasCount
-                    : totalBebidasActivas
-              }
-            />
-
-            {/* Acciones principales de inventario */}
+            {/* Acciones principales de inventario (por encima de la cabecera sticky) */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-base font-semibold text-on-surface">
                 Despensa ({bebidasFiltradas.length})
@@ -926,7 +930,21 @@ export function App() {
               </div>
             </div>
 
-            {/* Grid de Bebidas o Estados Vacíos */}
+            {/* Cabecera sticky de búsqueda, Filtros (N) y chips rápidos */}
+            <InventarioFiltros
+              filtros={filtros}
+              onChange={setFiltros}
+              totalResultados={bebidasFiltradas.length}
+              totalBebidas={
+                filtros.estadoBotella === 'todas'
+                  ? bebidas.length
+                  : filtros.estadoBotella === 'archivadas'
+                    ? botellasArchivadasCount
+                    : totalBebidasActivas
+              }
+            />
+
+            {/* Vitrina de Bar o Estados Vacíos */}
             {loading && bebidas.length === 0 ? (
               <div className="text-center py-16 text-on-surface-variant text-sm">
                 Cargando inventario local...
@@ -959,21 +977,7 @@ export function App() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {bebidasFiltradas.map((item) => (
-                  <BebidaCard
-                    key={item.id}
-                    bebida={item}
-                    onEditar={handleAbrirEditar}
-                    onVerFicha={handleAbrirFicha}
-                    onEliminar={handleSolicitarEliminar}
-                    onToggleFavorito={handleToggleFavorito}
-                    onAjustarVolumen={handleAjustarVolumen}
-                    onToggleArchivar={handleToggleArchivar}
-                    onCambiarRating={handleCambiarRatingBebida}
-                  />
-                ))}
-              </div>
+              <VitrinaBar bebidas={bebidasFiltradas} onSelectBebida={handleAbrirFicha} />
             )}
           </>
         )}
@@ -1117,7 +1121,11 @@ export function App() {
       {/* Modales de Despensa */}
       <BebidaFormModal
         isOpen={isFormOpen}
-        bebidaAEditar={bebidaAEditar}
+        bebidaAEditar={
+          bebidaAEditar
+            ? bebidas.find((b) => b.id === bebidaAEditar.id) ?? bebidaAEditar
+            : null
+        }
         bebidasExistentes={bebidas}
         modoInicialLectura={modoLecturaModal}
         fotoInicial={fotoPendienteParaModal}
@@ -1128,6 +1136,11 @@ export function App() {
           setModoLecturaModal(false);
         }}
         onAbrirConfiguracionIa={() => handleAbrirConfiguracion('ia')}
+        onToggleFavorito={handleToggleFavorito}
+        onAjustarVolumen={handleAjustarVolumen}
+        onToggleArchivar={handleToggleArchivar}
+        onEliminar={handleSolicitarEliminar}
+        onCambiarRating={handleCambiarRatingBebida}
       />
 
       <ConfirmModal
