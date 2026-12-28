@@ -6,6 +6,8 @@ import {
   validarBebida,
   ajustarVolumenRapido,
   obtenerClaveProductoBebida,
+  normalizarFoto,
+  esDataUrlFotoValido,
 } from './bebida';
 
 describe('Dominio Bebida', () => {
@@ -249,6 +251,34 @@ describe('Dominio Bebida', () => {
         expect(err.rating).toBe('La calificación debe ser un número entero entre 1 y 5 estrellas');
       }
     });
+
+    it('acepta foto opcional como Data URL JPEG/PNG/WebP válida y rechaza formatos inválidos', () => {
+      const base = {
+        nombre: 'Gin',
+        marca: 'Beefeater',
+        categoria: 'destilado',
+        volumenTotalMl: 750,
+        volumenRestanteMl: 750,
+      };
+
+      expect(validarBebida({ ...base, foto: undefined }).foto).toBeUndefined();
+      expect(validarBebida({ ...base, foto: '   ' }).foto).toBeUndefined();
+      expect(validarBebida({ ...base, foto: 'data:image/jpeg;base64,AAAA' }).foto).toBeUndefined();
+      expect(validarBebida({ ...base, foto: 'data:image/png;base64,iVBORw==' }).foto).toBeUndefined();
+      expect(validarBebida({ ...base, foto: 'data:image/webp;base64,UklGRw==' }).foto).toBeUndefined();
+
+      expect(validarBebida({ ...base, foto: 'data:image/svg+xml;base64,PHN2Zz4=' }).foto).toBe(
+        'La fotografía debe ser una imagen JPEG, PNG o WebP válida'
+      );
+      expect(validarBebida({ ...base, foto: 'https://ejemplo.com/botella.jpg' }).foto).toBe(
+        'La fotografía debe ser una imagen JPEG, PNG o WebP válida'
+      );
+
+      expect(normalizarFoto('')).toBeUndefined();
+      expect(normalizarFoto('   ')).toBeUndefined();
+      expect(normalizarFoto('  data:image/jpeg;base64,AAAA  ')).toBe('data:image/jpeg;base64,AAAA');
+      expect(esDataUrlFotoValido('data:image/gif;base64,R0lGOD==')).toBe(false);
+    });
   });
 
   describe('obtenerClaveProductoBebida', () => {
@@ -282,4 +312,3 @@ describe('Dominio Bebida', () => {
     });
   });
 });
-
