@@ -46,6 +46,83 @@
 
 ---
 
+## 🛠️ Desarrollo Local y Dev Containers con Antigravity IDE (Windows)
+
+El proyecto incluye una receta portable en [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) (Node 22 Bookworm, `gcloud`, Terraform `1.17.1`, GitHub CLI, Google Chrome headless para `/browser`, ESLint, Prettier, Tailwind CSS y Terraform) compatible tanto con **Antigravity IDE de escritorio** como con **VS Code**.
+
+Las variables `GITHUB_PERSONAL_ACCESS_TOKEN` y `GEMINI_API_KEY` se reenvían opcionalmente desde Windows al contenedor mediante `containerEnv` (al agregarlas o rotarlas en Windows, recrear el contenedor con `-Rebuild`).
+
+Los plugins globales de Antigravity se montan en el volumen nombrado `antigravity-plugins` (`/root/.gemini/config/plugins`) y [`.devcontainer/setup.sh`](.devcontainer/setup.sh) instala automáticamente [AgentToolkit](https://github.com/augustohassel/AgentToolkit) (`skills-personales`) la primera vez que el volumen está vacío, conservándolo entre reconstrucciones (si falló por estar offline, ejecutar `bash .devcontainer/setup.sh` dentro del contenedor al recuperar conexión).
+
+### 1. Preparación única de `@devcontainers/cli` (PowerShell 7)
+
+Desde la raíz del repositorio en PowerShell 7 (la carpeta `/local/` está excluida de Git en `.gitignore`):
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $PWD 'local/devcontainers-0.92.0'
+if (Test-Path $dir) { throw 'El destino ya existe.' }
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+$pkg = Join-Path $dir 'cli.tgz'
+Invoke-WebRequest 'https://registry.npmjs.org/@devcontainers/cli/-/cli-0.92.0.tgz' -OutFile $pkg
+$hash = [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData([IO.File]::ReadAllBytes($pkg)))
+if ($hash -cne 'rk3jJsealrtyrS7gl3tRFamgWHY9NHGxBcrHbszrJtJuT0rpXPaM+/Ko9fc1uJAv+yhq/BODW/OZupCJd7+pCA==') { throw 'Paquete inesperado.' }
+tar.exe -xf $pkg -C $dir
+if ($LASTEXITCODE) { throw 'Fallo al extraer la CLI.' }
+```
+
+### 2. Abrir MiBarcito en Antigravity IDE
+
+Con **Docker Desktop** activo en modo Linux y el puerto `127.0.0.1:5173` libre, hacé doble clic en [`abrir-devcontainer.cmd`](abrir-devcontainer.cmd) en la raíz del repositorio (invoca [`scripts/windows/Open-DevContainer.ps1`](scripts/windows/Open-DevContainer.ps1) con `-InstallExtensions -ApplyEditorSettings`).
+
+También podés invocarlo desde PowerShell 7:
+
+```powershell
+.\abrir-devcontainer.cmd
+```
+
+### 3. Comandos dentro del contenedor
+
+Una vez abierto Antigravity IDE conectado a `/workspaces/MiBarcito`, abrir una terminal integrada y ejecutar:
+
+```bash
+npm run dev       # Servidor local Vite en http://127.0.0.1:5173/
+npm test          # Tests unitarios (Vitest)
+npm run build     # Typecheck + build de producción
+```
+
+### 4. Recrear o reconstruir el contenedor
+
+Cerrar la ventana remota antes de recrear o reconstruir (el script pedirá escribir `REBUILD` para confirmar):
+
+```powershell
+# Con caché de Docker (cambios en devcontainer.json, containerEnv o puertos)
+.\scripts\windows\Open-DevContainer.ps1 -Project $PWD.Path -InstallExtensions -ApplyEditorSettings -Rebuild
+
+# Sin caché de Docker (cambios en Dockerfile o Features)
+.\scripts\windows\Open-DevContainer.ps1 -Project $PWD.Path -InstallExtensions -ApplyEditorSettings -RebuildWithoutCache
+```
+
+### 5. Navegador headless (`/browser`)
+
+[`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) instala `google-chrome-stable` y `postStartCommand` ejecuta [`.devcontainer/start-chrome.sh`](.devcontainer/start-chrome.sh) automáticamente al iniciar el contenedor, dejando Chrome headless en `127.0.0.1:9222` con `~/.config/google-chrome/DevToolsActivePort` sincronizado.
+
+Verificación rápida dentro del contenedor:
+
+```bash
+curl -sf http://127.0.0.1:9222/json/version
+```
+
+Si no responde, revisar `/tmp/chrome-headless.log` o relanzar manualmente con `bash .devcontainer/start-chrome.sh`.
+
+### 6. Diagnóstico rápido
+
+- Si [`abrir-devcontainer.cmd`](abrir-devcontainer.cmd) falla, la ventana queda pausada mostrando el código de error (revisar también **Show Antigravity Dev Containers Log**).
+- Si las extensiones ya aparecen instaladas en el contenedor pero no se activan, ejecutar **Developer: Reload Window**.
+- Si faltan dependencias (`node_modules`), revisar la salida de `postCreateCommand` y ejecutar `npm install` dentro del contenedor.
+
+---
+
 ## 🛠️ Convenciones y Flujo de Desarrollo
 
 El proyecto opera bajo el flujo estricto de desarrollo para agentes y colaboradores:
