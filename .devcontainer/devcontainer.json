@@ -21,7 +21,8 @@
         "esbenp.prettier-vscode",
         "bradlc.vscode-tailwindcss",
         "hashicorp.terraform",
-        "hashicorp.hcl"
+        "hashicorp.hcl",
+        "github.vscode-pull-request-github"
       ],
       "settings": {
         "files.eol": "\n",
