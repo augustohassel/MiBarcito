@@ -1,7 +1,8 @@
 FROM node:22-bookworm
 
-# Instalar herramientas esenciales para desarrollo, versionado, Google Cloud CLI y Terraform
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Instalar herramientas esenciales para desarrollo, versionado, Google Cloud CLI y Google Chrome (/browser)
+RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
+    && apt-get install -y --no-install-recommends \
     git \
     curl \
     unzip \
@@ -9,10 +10,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-transport-https \
     ca-certificates \
     python3 \
+    && install -m 0755 -d /usr/share/keyrings \
     && curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg \
     && echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list \
-    && apt-get update && apt-get install -y --no-install-recommends google-cloud-cli \
-    && rm -rf /var/lib/apt/lists/*
+    && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o /usr/share/keyrings/google-chrome.gpg \
+    && chmod a+r /usr/share/keyrings/google-chrome.gpg \
+    && echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list \
+    && apt-get update && apt-get install -y --no-install-recommends google-cloud-cli google-chrome-stable \
+    && apt-get clean -y && rm -rf /var/lib/apt/lists/*
 
 # Instalar HashiCorp Terraform CLI (v1.17.1)
 ARG TERRAFORM_VERSION=1.17.1
@@ -21,7 +26,8 @@ RUN ARCH=$(dpkg --print-architecture) \
     && unzip -o /tmp/terraform.zip -d /usr/local/bin \
     && rm -f /tmp/terraform.zip /usr/local/bin/LICENSE.txt \
     && terraform --version \
-    && gcloud --version
+    && gcloud --version \
+    && google-chrome-stable --version
 
-# Crear estructura base para plugins de Antigravity
-RUN mkdir -p /root/.gemini/config/plugins
+# Crear estructura base para plugins de Antigravity y Google Chrome headless
+RUN mkdir -p /root/.gemini/config/plugins /root/.config/google-chrome
