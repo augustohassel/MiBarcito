@@ -72,9 +72,16 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
-      expect(screen.getByText(/Bombay Sapphire/i)).toBeInTheDocument();
-      expect(screen.getByText('⚠️ Stock Bajo')).toBeInTheDocument();
-      expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
+      expect(screen.getByLabelText('Stock bajo')).toBeInTheDocument();
+    });
+
+    // Abrir Ficha Técnica para verificar detalle completo (marca, alerta, volumen)
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Gin London Dry/i }));
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => {
+      expect(within(dialog).getByText(/Bombay Sapphire/i)).toBeInTheDocument();
+      expect(within(dialog).getByText('⚠️ Stock Bajo')).toBeInTheDocument();
+      expect(within(dialog).getByText('250 / 750 ml (33%)')).toBeInTheDocument();
     });
 
     // El botón destructivo "Limpiar Despensa" ya no se expone en la cabecera (Issue #56)
@@ -141,9 +148,8 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
     fireEvent.click(screen.getByRole('button', { name: /Crear Bebida/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Fernet Branca Clásico' })).toBeInTheDocument();
-      expect(screen.getByText(/Fratelli Branca/i)).toBeInTheDocument();
-      expect(screen.getAllByText('Aperitivo / Bitter').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('Fernet Branca Clásico')).toBeInTheDocument();
+      expect(screen.getByTestId('repisa-aperitivo_bitter')).toBeInTheDocument();
     });
   });
 
@@ -160,8 +166,9 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
     });
 
-    // Abrir modal de edición
-    fireEvent.click(screen.getByRole('button', { name: /Editar/i }));
+    // Abrir Ficha Técnica y luego edición
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Gin London Dry/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Editar Bebida/i }));
     expect(screen.getByText('Editar Bebida')).toBeInTheDocument();
 
     // Modificar nombre
@@ -222,16 +229,18 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
     });
 
-    // Desmarcar favorito
+    // Abrir Ficha Técnica y desmarcar favorito
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Gin London Dry/i }));
     const btnFav = screen.getByRole('button', { name: /Quitar de favoritos/i });
     fireEvent.click(btnFav);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Agregar a favoritos/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Marcar como favorita/i })).toBeInTheDocument();
     });
 
-    // Activar filtro "Solo Favoritos"
-    fireEvent.click(screen.getByRole('button', { name: /Solo Favoritos/i }));
+    // Cerrar Ficha y activar chip "Favoritas"
+    fireEvent.click(screen.getByRole('button', { name: /^Cerrar$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Favoritas/i }));
 
     // No debe verse la botella porque ahora no es favorita
     await waitFor(() => {
@@ -239,7 +248,7 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
     });
   });
 
-  it('permite ajuste rápido de volumen restante', async () => {
+  it('permite ajuste rápido de volumen restante desde la Ficha Técnica', async () => {
     render(
       <InventoryProvider repository={mockRepo}>
         <App />
@@ -248,18 +257,24 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /\+ Botella de Prueba/i }));
     await waitFor(() => {
-      expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
+      expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
     });
 
-    // Abrir controles de ajuste y sumar 50 ml
-    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel de/i }));
+    // Abrir Ficha Técnica y controles de ajuste
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Gin London Dry/i }));
+    expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel/i }));
     fireEvent.click(screen.getByRole('button', { name: /\+50 ml/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Aplicar/i }));
     await waitFor(() => {
       expect(screen.getByText('300 / 750 ml (40%)')).toBeInTheDocument();
     });
 
     // Restar 50 ml
+    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel/i }));
     fireEvent.click(screen.getByRole('button', { name: /-50 ml/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Aplicar/i }));
     await waitFor(() => {
       expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
     });
@@ -277,18 +292,19 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
     });
 
-    // Click eliminar
-    fireEvent.click(screen.getByRole('button', { name: /Eliminar/i }));
+    // Abrir Ficha Técnica y click eliminar
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Gin London Dry/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Eliminar$/i }));
 
     // Diálogo modal de confirmación
     expect(screen.getByText(/¿Estás seguro de que deseás eliminar/i)).toBeInTheDocument();
 
     // Cancelar primero
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
+    expect(screen.getAllByText('Gin London Dry').length).toBeGreaterThanOrEqual(1);
 
     // Eliminar y confirmar
-    fireEvent.click(screen.getByRole('button', { name: /Eliminar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Eliminar$/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Sí, eliminar' }));
 
     await waitFor(() => {
@@ -437,7 +453,8 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
     // Cerrar modal de alertas
     fireEvent.click(screen.getByLabelText('Cerrar modal de alertas'));
 
-    // Esperar a que se actualice la despensa con 1000 ml
+    // Esperar a que se actualice la despensa con 1000 ml (verificado en Ficha Técnica)
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Vermut Rosso/i }));
     await waitFor(() => {
       expect(screen.getByText('1000 / 1000 ml (100%)')).toBeInTheDocument();
     });
@@ -454,17 +471,19 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
     fireEvent.click(screen.getByRole('button', { name: /\+ Botella de Prueba/i }));
     await waitFor(() => {
       expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
-      expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
     });
 
-    // Abrir controles de ajuste y ajustar volumen +50 ml
-    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel de/i }));
-    const btnMas50 = screen.getByRole('button', { name: /\+50 ml/i });
-    fireEvent.click(btnMas50);
+    // Abrir Ficha Técnica y ajustar volumen +50 ml
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Gin London Dry/i }));
+    expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel/i }));
+    fireEvent.click(screen.getByRole('button', { name: /\+50 ml/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Aplicar/i }));
 
     // El mensaje de carga de lista no debe aparecer nunca
     expect(screen.queryByText(/Cargando inventario local.../i)).toBeNull();
-    // La tarjeta permanece en el DOM actualizada
+    // La Ficha y la repisa permanecen en el DOM actualizadas
     await waitFor(() => {
       expect(screen.getByText('300 / 750 ml (40%)')).toBeInTheDocument();
     });
@@ -475,7 +494,7 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
 
     expect(screen.queryByText(/Cargando inventario local.../i)).toBeNull();
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Agregar a favoritos/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Marcar como favorita/i })).toBeInTheDocument();
     });
   });
 
@@ -489,16 +508,19 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
     // Agregar botella
     fireEvent.click(screen.getByRole('button', { name: /\+ Botella de Prueba/i }));
     await waitFor(() => {
-      expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
+      expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
     });
+
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Gin London Dry/i }));
+    expect(screen.getByText('250 / 750 ml (33%)')).toBeInTheDocument();
 
     // Simular error de cuota / fallo en almacenamiento local
     const spySave = vi.spyOn(mockRepo, 'save').mockRejectedValueOnce(new Error('QuotaExceededError'));
 
     // Abrir controles de ajuste e intentar ajustar volumen
-    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel de/i }));
-    const btnMas50 = screen.getByRole('button', { name: /\+50 ml/i });
-    fireEvent.click(btnMas50);
+    fireEvent.click(screen.getByRole('button', { name: /Ajustar nivel/i }));
+    fireEvent.click(screen.getByRole('button', { name: /\+50 ml/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Aplicar/i }));
 
     // Debe mostrar la notificación toast de error
     await waitFor(() => {
@@ -563,8 +585,9 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       expect(screen.getByText('Aperitivo Bitter')).toBeInTheDocument();
     });
 
-    // Calificar con 4 estrellas desde BebidaCard de la activa
-    fireEvent.click(screen.getByTestId('rating-bebida-b-act-1-star-4'));
+    // Calificar con 4 estrellas desde la Ficha Técnica de la botella activa
+    fireEvent.click(screen.getByTestId('botella-repisa-b-act-1'));
+    fireEvent.click(screen.getByTestId('ficha-rating-star-4'));
 
     await waitFor(async () => {
       const b1 = await mockRepo.getById('b-act-1');
@@ -575,14 +598,21 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       expect(b3?.rating).toBeUndefined();
     });
 
-    // Ver también "Todas" en UI para verificar que la archivada refleja las 4 estrellas
+    // Cerrar ficha y ver también "Todas" en panel Filtros (N) para verificar que la archivada refleja las 4 estrellas
+    fireEvent.click(screen.getByRole('button', { name: /^Cerrar$/i }));
+    fireEvent.click(screen.getByTestId('btn-toggle-filtros'));
     fireEvent.click(screen.getByRole('button', { name: 'Todas las botellas' }));
     await waitFor(() => {
-      expect(screen.getByTestId('rating-bebida-b-arch-2-star-4')).toHaveAttribute(
+      expect(screen.getByTestId('botella-repisa-b-arch-2')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('botella-repisa-b-arch-2'));
+    await waitFor(() => {
+      expect(screen.getByTestId('ficha-rating-star-4')).toHaveAttribute(
         'aria-pressed',
         'true'
       );
     });
+    fireEvent.click(screen.getByRole('button', { name: /^Cerrar$/i }));
 
     // Crear una tercera botella igual: debe heredar 4 estrellas automáticamente en el modal
     fireEvent.click(screen.getByRole('button', { name: /Nueva Bebida/i }));
@@ -665,13 +695,17 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       </InventoryProvider>
     );
 
+    fireEvent.click(screen.getByTestId('btn-toggle-filtros'));
     fireEvent.click(screen.getByRole('button', { name: 'Todas las botellas' }));
     await waitFor(() => {
-      expect(screen.getByTestId('rating-bebida-hermana-1-star-3')).toHaveAttribute(
-        'aria-pressed',
-        'true'
-      );
-      expect(screen.getByTestId('rating-bebida-hermana-2-star-3')).toHaveAttribute(
+      expect(screen.getByTestId('botella-repisa-hermana-1')).toBeInTheDocument();
+      expect(screen.getByTestId('botella-repisa-hermana-2')).toBeInTheDocument();
+    });
+
+    // Abrir Ficha de hermana-1 y verificar 3 estrellas
+    fireEvent.click(screen.getByTestId('botella-repisa-hermana-1'));
+    await waitFor(() => {
+      expect(screen.getByTestId('ficha-rating-star-3')).toHaveAttribute(
         'aria-pressed',
         'true'
       );
@@ -687,7 +721,7 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
       return originalSave(bebida);
     });
 
-    fireEvent.click(screen.getByTestId('rating-bebida-hermana-1-star-5'));
+    fireEvent.click(screen.getByTestId('ficha-rating-star-5'));
 
     await waitFor(() => {
       expect(
@@ -698,17 +732,13 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
     });
 
     // Tanto en UI como en el repositorio ambas botellas conservan el rating original (3)
-    expect(screen.getByTestId('rating-bebida-hermana-1-star-3')).toHaveAttribute(
+    expect(screen.getByTestId('ficha-rating-star-3')).toHaveAttribute(
       'aria-pressed',
       'true'
     );
-    expect(screen.getByTestId('rating-bebida-hermana-1-star-5')).toHaveAttribute(
+    expect(screen.getByTestId('ficha-rating-star-5')).toHaveAttribute(
       'aria-pressed',
       'false'
-    );
-    expect(screen.getByTestId('rating-bebida-hermana-2-star-3')).toHaveAttribute(
-      'aria-pressed',
-      'true'
     );
 
     const b1Repo = await mockRepo.getById('hermana-1');
@@ -717,5 +747,26 @@ describe('App Component - Gestión de Despensa e Inventario', () => {
     expect(b2Repo?.rating).toBe(3);
 
     spySave.mockRestore();
+  });
+
+  it('cierra automáticamente la Ficha Técnica al archivar una botella estando en vista Activas (#72)', async () => {
+    render(
+      <InventoryProvider repository={mockRepo}>
+        <App />
+      </InventoryProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /\+ Botella de Prueba/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Gin London Dry')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Ver ficha técnica de Gin London Dry/i }));
+    expect(screen.getByText('Ficha Técnica')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Archivar$/i }));
+    await waitFor(() => {
+      expect(screen.queryByText('Ficha Técnica')).not.toBeInTheDocument();
+    });
   });
 });
