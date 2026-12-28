@@ -158,6 +158,16 @@ Este documento reúne la terminología, entidades de negocio y conceptos funcion
 - **Alcance / Propósito**: Vincular conceptualmente múltiples envases físicos del mismo producto comercial dentro de la Despensa (activos o archivados) para que compartan y sincronicen automáticamente su `rating`, y para que toda nueva botella registrada herede el puntaje ya asignado a sus botellas hermanas sin perder el control individual de mililitros (`volumenRestanteMl`) por envase.
 - **Lo que NO es**: No unifica ni colapsa las tarjetas físicas en la grilla de Despensa ni fusiona los volúmenes restantes de botellas distintas.
 
+---
 
+### Vitrina de Bar (Repisas por Categoría)
+- **Definición**: Organización visual principal de la **Despensa** que agrupa las botellas filtradas en estantes horizontales por categoría (en orden taxonómico), con fotografías verticales limpias apoyadas sobre un canto frontal de madera que concentra el nombre corto, la barra de nivel y los indicadores pasivos (`♥`, `★ N`, punto ámbar de stock bajo).
+- **Alcance / Propósito**: Facilitar el reconocimiento visual rápido de las botellas en móvil y escritorio sin exponer sliders ni botones destructivos durante el desplazamiento, permitiendo expandir una categoría completa (`Ver todas →`) o abrir la **Ficha Técnica** al tocar una botella.
+- **Lo que NO es**: No reemplaza la búsqueda ni el filtrado avanzado ni aplica paginación manual sobre el inventario local.
 
+---
 
+### Ficha Técnica
+- **Definición**: Vista de detalle en solo lectura de una botella (presentada como *bottom sheet* deslizable en móvil y panel lateral derecho en escritorio) donde se consultan todos sus atributos, foto ampliada, notas de cata y fechas de auditoría.
+- **Alcance / Propósito**: Centralizar las acciones de gestión sobre la botella (`Ajustar nivel`, `Favorito`, `Rating`, `Editar`, `Archivar`/`Desarchivar` y `Eliminar`) manteniendo la **Vitrina de Bar** libre de toques accidentales durante el scroll.
+- **Lo que NO es**: No es un formulario de alta rápida ni se abre automáticamente al cargar varias botellas.

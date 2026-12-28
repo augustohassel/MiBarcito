@@ -164,6 +164,28 @@ describe('InventarioFiltros Component y Lógica', () => {
       expect(asc.map((b) => b.id)).toEqual(['bajo', 'alto', 'sin-rating']);
     });
 
+    it('filtra por subcategoría explícita y por stock bajo (#72)', () => {
+      const listaConSub: Bebida[] = [
+        { ...listaBebidas[0], subcategoria: 'Gin', stockMinimoMl: 350 }, // 300 <= 350 -> stock bajo
+        { ...listaBebidas[1], subcategoria: 'Bitter Rojo', stockMinimoMl: 150 },
+        { ...listaBebidas[2], subcategoria: 'Vermut Rosso', stockMinimoMl: 150 }, // 100 <= 150 -> stock bajo
+      ];
+
+      const resSub = filtrarYOrdenarBebidas(listaConSub, {
+        ...filtrosBase,
+        subcategoria: 'Gin',
+      });
+      expect(resSub).toHaveLength(1);
+      expect(resSub[0].nombre).toBe('Gin Tanqueray');
+
+      const resBajo = filtrarYOrdenarBebidas(listaConSub, {
+        ...filtrosBase,
+        soloStockBajo: true,
+      });
+      expect(resBajo).toHaveLength(2);
+      expect(resBajo.map((b) => b.nombre)).toEqual(['Gin Tanqueray', 'Vermut Rosso']);
+    });
+
     it('filtra por estadoBotella: solo activas por defecto, solo archivadas y todas (#53)', () => {
       // Activas por defecto (excluye id: '4' que está archivada)
       const resActivas = filtrarYOrdenarBebidas(listaBebidas, filtrosBase);
@@ -206,7 +228,7 @@ describe('InventarioFiltros Component y Lógica', () => {
         />
       );
 
-      const inputSearch = screen.getByPlaceholderText(/Buscar por nombre o marca/i);
+      const inputSearch = screen.getByPlaceholderText(/Buscar por nombre, marca o subcategoría/i);
       fireEvent.change(inputSearch, { target: { value: 'vodka' } });
       expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ busqueda: 'vodka' }));
 
@@ -215,7 +237,7 @@ describe('InventarioFiltros Component y Lógica', () => {
       expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ categoria: 'todas' }));
     });
 
-    it('permite alternar favoritos y restablecer filtros', () => {
+    it('permite alternar favoritos, stock bajo y restablecer filtros', () => {
       const onChange = vi.fn();
       render(
         <InventarioFiltros
@@ -226,31 +248,41 @@ describe('InventarioFiltros Component y Lógica', () => {
         />
       );
 
-      const btnFav = screen.getByRole('button', { name: /Solo Favoritos/i });
+      const btnFav = screen.getByRole('button', { name: /Favoritas/i });
       fireEvent.click(btnFav);
       expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ soloFavoritos: true }));
+
+      const btnStock = screen.getByRole('button', { name: /Stock bajo/i });
+      fireEvent.click(btnStock);
+      expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ soloStockBajo: true }));
 
       const btnRestablecer = screen.getByRole('button', { name: /Restablecer filtros/i });
       fireEvent.click(btnRestablecer);
       expect(onChange).toHaveBeenCalledWith({
         busqueda: '',
         categoria: 'todas',
+        subcategoria: 'todas',
         soloFavoritos: false,
+        soloStockBajo: false,
         estadoBotella: 'activas',
         orden: 'nombre_asc',
       });
     });
 
-    it('permite alternar el filtro de estado de botella (Activas, Archivadas, Todas)', () => {
+    it('permite abrir el panel Filtros (N) y alternar el estado de botella y subcategoría', () => {
       const onChange = vi.fn();
       render(
         <InventarioFiltros
-          filtros={filtros}
+          filtros={{ ...filtros, subcategoria: 'Gin', orden: 'rating_desc' }}
           onChange={onChange}
           totalResultados={1}
           totalBebidas={3}
         />
       );
+
+      const btnToggle = screen.getByTestId('btn-toggle-filtros');
+      expect(btnToggle).toHaveTextContent('Filtros (2)');
+      fireEvent.click(btnToggle);
 
       const btnArchivadas = screen.getByRole('button', { name: 'Archivadas' });
       fireEvent.click(btnArchivadas);
@@ -259,7 +291,27 @@ describe('InventarioFiltros Component y Lógica', () => {
       const btnTodas = screen.getByRole('button', { name: 'Todas las botellas' });
       fireEvent.click(btnTodas);
       expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ estadoBotella: 'todas' }));
+
+      const selectSub = screen.getByLabelText('Subcategoría');
+      fireEvent.change(selectSub, { target: { value: 'Vodka' } });
+      expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ subcategoria: 'Vodka' }));
+    });
+
+    it('resetea subcategoria a "todas" al cambiar a una categoría donde no existe (#72)', () => {
+      const onChange = vi.fn();
+      render(
+        <InventarioFiltros
+          filtros={{ ...filtros, categoria: 'destilado', subcategoria: 'Gin' }}
+          onChange={onChange}
+          totalResultados={1}
+          totalBebidas={3}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Aperitivo / Bitter' }));
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({ categoria: 'aperitivo_bitter', subcategoria: 'todas' })
+      );
     });
   });
 });
-
