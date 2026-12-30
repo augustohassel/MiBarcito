@@ -177,4 +177,36 @@ describe('VitrinaBar', () => {
     fireEvent.click(screen.getByRole('button', { name: /Volver a Vitrina/i }));
     expect(screen.getByTestId('vitrina-bar')).toBeInTheDocument();
   });
+
+  it('aísla el contexto de apilamiento en RepisaHorizontal y GrillaBotellas sin usar z-10 para no superponerse a los filtros sticky', () => {
+    const bebidas: Bebida[] = [
+      crearBebida({ id: 'b1', nombre: 'Beefeater Gin', categoria: 'destilado' }),
+      crearBebida({ id: 'b2', nombre: 'Tanqueray Ten', categoria: 'destilado' }),
+    ];
+
+    render(<VitrinaBar bebidas={bebidas} onSelectBebida={vi.fn()} />);
+
+    // Vista RepisaHorizontal
+    const repisa = screen.getByTestId('repisa-destilado');
+    const plankRepisa = repisa.querySelector('.vitrina-shelf-plank');
+    expect(plankRepisa).toHaveClass('relative', 'z-0');
+    const contenedorRepisa = plankRepisa?.parentElement;
+    expect(contenedorRepisa).toHaveClass('isolate');
+    const filaBotellas = plankRepisa?.previousElementSibling;
+    expect(filaBotellas).toHaveClass('relative', 'z-[1]');
+    expect(filaBotellas).not.toHaveClass('z-10');
+
+    // Vista GrillaBotellas (categoría sin subcategorías)
+    fireEvent.click(screen.getByRole('button', { name: /Ver todas →/i }));
+    const expandida = screen.getByTestId('vitrina-expandida-destilado');
+    const planksGrilla = expandida.querySelectorAll('.vitrina-shelf-plank');
+    expect(planksGrilla).toHaveLength(2);
+    planksGrilla.forEach((plank) => {
+      expect(plank).toHaveClass('relative', 'z-0');
+      expect(plank.parentElement).toHaveClass('isolate');
+      const contenedorBotella = plank.previousElementSibling;
+      expect(contenedorBotella).toHaveClass('relative', 'z-[1]');
+      expect(contenedorBotella).not.toHaveClass('z-10');
+    });
+  });
 });

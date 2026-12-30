@@ -126,9 +126,9 @@ const RepisaHorizontal: React.FC<RepisaHorizontalProps> = ({
       className="overflow-x-auto no-scrollbar pb-2 -mx-1 px-1"
       style={{ scrollSnapType: 'x proximity' }}
     >
-      <div className="inline-flex flex-col min-w-full">
+      <div className="inline-flex flex-col min-w-full isolate">
         {/* Fila de botellas apoyadas sobre el borde superior de la madera */}
-        <div className="flex items-end gap-3 px-2.5 z-10">
+        <div className="flex items-end gap-3 px-2.5 relative z-[1]">
           {items.map((bebida) => (
             <div key={bebida.id} style={{ scrollSnapAlign: 'start' }}>
               <BotellaRepisa bebida={bebida} onSelect={onSelectBebida} />
@@ -137,7 +137,7 @@ const RepisaHorizontal: React.FC<RepisaHorizontalProps> = ({
         </div>
 
         {/* Canto frontal 3D continuo de la repisa */}
-        <div className="vitrina-shelf-plank -mt-2 rounded-lg px-2.5 pt-3 pb-2.5 flex items-start gap-3">
+        <div className="vitrina-shelf-plank relative z-0 -mt-2 rounded-lg px-2.5 pt-3 pb-2.5 flex items-start gap-3">
           {items.map((bebida) => (
             <EtiquetaEnRepisa key={`label-${bebida.id}`} bebida={bebida} />
           ))}
@@ -155,11 +155,11 @@ interface GrillaBotellasProps {
 const GrillaBotellas: React.FC<GrillaBotellasProps> = ({ items, onSelectBebida }) => (
   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-3 gap-y-5">
     {items.map((bebida) => (
-      <div key={bebida.id} className="flex flex-col">
-        <div className="px-1.5 z-10">
+      <div key={bebida.id} className="flex flex-col isolate">
+        <div className="px-1.5 relative z-[1]">
           <BotellaRepisa bebida={bebida} onSelect={onSelectBebida} fluid />
         </div>
-        <div className="vitrina-shelf-plank -mt-2 rounded-lg px-2 pt-3 pb-2">
+        <div className="vitrina-shelf-plank relative z-0 -mt-2 rounded-lg px-2 pt-3 pb-2">
           <EtiquetaEnRepisa bebida={bebida} fluid />
         </div>
       </div>
